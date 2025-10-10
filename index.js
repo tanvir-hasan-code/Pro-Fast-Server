@@ -20,7 +20,9 @@ const stripe = require("stripe")(process.env.PAYMENT_GATEWAY_KEY);
 app.use(cors());
 app.use(express.json());
 
-var serviceAccount = require("./profast-firebase-admin-key.json");
+const decoded = Buffer.from(process.env.FIREBASE_ADMIN_KEY, "base64").toString("utf8");
+
+var serviceAccount = JSON.parse(decoded);
 
 admin.initializeApp({
   credential: admin.credential.cert(serviceAccount),
