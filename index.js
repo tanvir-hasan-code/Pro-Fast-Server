@@ -20,9 +20,10 @@ const stripe = require("stripe")(process.env.PAYMENT_GATEWAY_KEY);
 app.use(cors());
 app.use(express.json());
 
-const decoded = Buffer.from(process.env.FIREBASE_ADMIN_KEY, "base64").toString("utf8");
+// const serviceAccount = require("./profast-firebase-admin-key.json");
 
-var serviceAccount = JSON.parse(decoded);
+const decoded = Buffer.from(process.env.FB_SERVICE_KEY, 'base64').toString('utf8')
+const serviceAccount = JSON.parse(decoded);
 
 admin.initializeApp({
   credential: admin.credential.cert(serviceAccount),
@@ -111,7 +112,7 @@ async function run() {
       res.send(result);
     });
 
-    app.post("/users",  async (req, res) => {
+    app.post("/users", async (req, res) => {
       const { email } = req.body;
       console.log(email);
       const userExists = await usersCollections.findOne({ email });
@@ -215,47 +216,61 @@ async function run() {
       }
     });
 
-    app.patch("/admin/cashouts/:id",verifyFBToken, verifyAdmin, async (req, res) => {
-      try {
-        const id = req.params.id;
-        const { action } = req.body; // 'accept' or 'reject'
+    app.patch(
+      "/admin/cashouts/:id",
+      verifyFBToken,
+      verifyAdmin,
+      async (req, res) => {
+        try {
+          const id = req.params.id;
+          const { action } = req.body; // 'accept' or 'reject'
 
-        if (!["accept", "reject"].includes(action)) {
-          return res.status(400).send({ message: "Invalid action" });
-        }
-
-        const newStatus = action === "accept" ? "Cashed Out" : "Reject";
-
-        const result = await parcelCollections.updateOne(
-          { _id: new ObjectId(id) },
-          { $set: { cashOutStatus: newStatus } }
-        );
-
-        if (result.modifiedCount > 0) {
-          res.send({ success: true, message: "Cashout updated successfully" });
-        } else {
-          res.status(404).send({ success: false, message: "Parcel not found" });
-        }
-      } catch (error) {
-        console.error("Error updating cashout:", error);
-        res.status(500).send({ message: "Internal Server Error" });
-      }
-    });
-
-
-    app.get("/parcels/status-count" ,verifyFBToken,verifyAdmin, async (req, res) => {
-      const pipeline = [
-        {
-          $group: {
-            _id: "$currentStatus",
-            count: {$sum: 1}
+          if (!["accept", "reject"].includes(action)) {
+            return res.status(400).send({ message: "Invalid action" });
           }
-        }
-      ]
 
-      const result = await parcelCollections.aggregate(pipeline).toArray();
-      res.send(result)
-    })
+          const newStatus = action === "accept" ? "Cashed Out" : "Reject";
+
+          const result = await parcelCollections.updateOne(
+            { _id: new ObjectId(id) },
+            { $set: { cashOutStatus: newStatus } }
+          );
+
+          if (result.modifiedCount > 0) {
+            res.send({
+              success: true,
+              message: "Cashout updated successfully",
+            });
+          } else {
+            res
+              .status(404)
+              .send({ success: false, message: "Parcel not found" });
+          }
+        } catch (error) {
+          console.error("Error updating cashout:", error);
+          res.status(500).send({ message: "Internal Server Error" });
+        }
+      }
+    );
+
+    app.get(
+      "/parcels/status-count",
+      verifyFBToken,
+      verifyAdmin,
+      async (req, res) => {
+        const pipeline = [
+          {
+            $group: {
+              _id: "$currentStatus",
+              count: { $sum: 1 },
+            },
+          },
+        ];
+
+        const result = await parcelCollections.aggregate(pipeline).toArray();
+        res.send(result);
+      }
+    );
 
     //  User Role Check
 
@@ -334,11 +349,17 @@ async function run() {
       res.send(parcels);
     });
 
-    app.post("/riders", upload.none(), verifyFBToken, verifyAdmin, async (req, res) => {
-      const riderData = req.body;
-      const result = await riderCollections.insertOne(riderData);
-      res.send(result);
-    });
+    app.post(
+      "/riders",
+      upload.none(),
+      verifyFBToken,
+      verifyAdmin,
+      async (req, res) => {
+        const riderData = req.body;
+        const result = await riderCollections.insertOne(riderData);
+        res.send(result);
+      }
+    );
 
     // Assign Rider to Parcel
     app.patch(
@@ -400,7 +421,7 @@ async function run() {
 
     // rider Email get parcels
 
-    app.get("/rider/parcels",verifyFBToken, verifyRider, async (req, res) => {
+    app.get("/rider/parcels", verifyFBToken, verifyRider, async (req, res) => {
       try {
         const email = req.query.email;
         const query = {
@@ -428,151 +449,171 @@ async function run() {
     });
 
     // ✅ Rider Accept / Reject Action
-    app.patch("/rider/parcel/:id/action", verifyFBToken,verifyRider, async (req, res) => {
-      try {
-        const { id } = req.params;
-        const { action } = req.body;
+    app.patch(
+      "/rider/parcel/:id/action",
+      verifyFBToken,
+      verifyRider,
+      async (req, res) => {
+        try {
+          const { id } = req.params;
+          const { action } = req.body;
 
-        const query = { _id: new ObjectId(id) };
-        const parcel = await parcelCollections.findOne(query);
-        if (!parcel)
-          return res.status(404).send({ message: "Parcel not found" });
+          const query = { _id: new ObjectId(id) };
+          const parcel = await parcelCollections.findOne(query);
+          if (!parcel)
+            return res.status(404).send({ message: "Parcel not found" });
 
-        let updatedFields = {};
-        let message = "";
-        let newTracking = null;
+          let updatedFields = {};
+          let message = "";
+          let newTracking = null;
 
-        if (action === "accept") {
-          updatedFields = {
-            "riderInfo.riderStatus": "Accepted",
-            currentStatus: "Pending",
+          if (action === "accept") {
+            updatedFields = {
+              "riderInfo.riderStatus": "Accepted",
+              currentStatus: "Pending",
+            };
+            message = "Parcel accepted successfully!";
+            newTracking = {
+              status: "Accepted",
+              timestamp: new Date(),
+              message: "Rider accepted the parcel.",
+            };
+          } else if (action === "reject") {
+            updatedFields = {
+              riderInfo: null, // remove old rider
+            };
+            message = "Parcel rejected successfully!";
+            // ❌ এখানে কোনো tracking push হবে না
+          }
+
+          const updateQuery = {
+            $set: updatedFields,
           };
-          message = "Parcel accepted successfully!";
-          newTracking = {
-            status: "Accepted",
-            timestamp: new Date(),
-            message: "Rider accepted the parcel.",
-          };
-        } else if (action === "reject") {
-          updatedFields = {
-            riderInfo: null, // remove old rider
-          };
-          message = "Parcel rejected successfully!";
-          // ❌ এখানে কোনো tracking push হবে না
+
+          // ✅ শুধুমাত্র accept হলে tracking push হবে
+          if (newTracking) {
+            updateQuery.$push = { trackingHistory: newTracking };
+          }
+
+          const result = await parcelCollections.updateOne(
+            { _id: new ObjectId(id) },
+            updateQuery
+          );
+
+          res.send({ success: true, updatedId: id, message });
+        } catch (error) {
+          console.error("Error in rider action:", error);
+          res.status(500).send({ message: "Failed to update parcel action" });
         }
-
-        const updateQuery = {
-          $set: updatedFields,
-        };
-
-        // ✅ শুধুমাত্র accept হলে tracking push হবে
-        if (newTracking) {
-          updateQuery.$push = { trackingHistory: newTracking };
-        }
-
-        const result = await parcelCollections.updateOne(
-          { _id: new ObjectId(id) },
-          updateQuery
-        );
-
-        res.send({ success: true, updatedId: id, message });
-      } catch (error) {
-        console.error("Error in rider action:", error);
-        res.status(500).send({ message: "Failed to update parcel action" });
       }
-    });
+    );
 
     // ✅ Rider Tracking Update API
-    app.patch("/rider/parcel/:id/tracking", verifyFBToken, verifyRider, async (req, res) => {
-      try {
-        const { id } = req.params;
-        const { status, sentFromRegion, sentFromDistrict } = req.body;
+    app.patch(
+      "/rider/parcel/:id/tracking",
+      verifyFBToken,
+      verifyRider,
+      async (req, res) => {
+        try {
+          const { id } = req.params;
+          const { status, sentFromRegion, sentFromDistrict } = req.body;
 
-        const parcel = await parcelCollections.findOne({
-          _id: new ObjectId(id),
-        });
-        if (!parcel)
-          return res.status(404).send({ message: "Parcel not found" });
+          const parcel = await parcelCollections.findOne({
+            _id: new ObjectId(id),
+          });
+          if (!parcel)
+            return res.status(404).send({ message: "Parcel not found" });
 
-        const newTracking = {
-          status,
-          timestamp: new Date(),
-          message: `Parcel is now ${status}`,
-        };
+          const newTracking = {
+            status,
+            timestamp: new Date(),
+            message: `Parcel is now ${status}`,
+          };
 
-        const result = await parcelCollections.updateOne(
-          { _id: new ObjectId(id) },
-          {
-            $set: {
-              currentStatus: status,
-            },
-            $push: { trackingHistory: newTracking },
-          }
-        );
+          const result = await parcelCollections.updateOne(
+            { _id: new ObjectId(id) },
+            {
+              $set: {
+                currentStatus: status,
+              },
+              $push: { trackingHistory: newTracking },
+            }
+          );
 
-        res.send({
-          success: true,
-          message: "Tracking updated successfully!",
-          result,
-        });
-      } catch (error) {
-        console.error("Tracking update failed:", error);
-        res.status(500).send({ message: "Tracking update failed" });
+          res.send({
+            success: true,
+            message: "Tracking updated successfully!",
+            result,
+          });
+        } catch (error) {
+          console.error("Tracking update failed:", error);
+          res.status(500).send({ message: "Tracking update failed" });
+        }
       }
-    });
+    );
 
-    app.get("/rider/complete-delivery", verifyFBToken, verifyRider, async (req, res) => {
-      try {
-        const email = req.query.email;
-        if (!email)
-          return res.status(400).send({ message: "Rider email required" });
+    app.get(
+      "/rider/complete-delivery",
+      verifyFBToken,
+      verifyRider,
+      async (req, res) => {
+        try {
+          const email = req.query.email;
+          if (!email)
+            return res.status(400).send({ message: "Rider email required" });
 
-        const parcels = await parcelCollections
-          .find({
-            "riderInfo.email": email,
-            $or: [
-              { currentStatus: "Delivered" },
-              { currentStatus: { $regex: /^Sent From /i } },
-              { currentStatus: "Returned" },
-            ],
-          })
-          .project({
-            receiverName: 1,
-            receiverCenter: 1,
-            receiverAddress: 1,
-            cost: 1,
-            currentStatus: 1,
-            cashOutStatus: 1,
-          })
-          .toArray();
+          const parcels = await parcelCollections
+            .find({
+              "riderInfo.email": email,
+              $or: [
+                { currentStatus: "Delivered" },
+                { currentStatus: { $regex: /^Sent From /i } },
+                { currentStatus: "Returned" },
+              ],
+            })
+            .project({
+              receiverName: 1,
+              receiverCenter: 1,
+              receiverAddress: 1,
+              cost: 1,
+              currentStatus: 1,
+              cashOutStatus: 1,
+            })
+            .toArray();
 
-        res.send(parcels);
-      } catch (error) {
-        console.error("Error fetching complete delivery parcels:", error);
-        res.status(500).send({ message: "Internal Server Error" });
+          res.send(parcels);
+        } catch (error) {
+          console.error("Error fetching complete delivery parcels:", error);
+          res.status(500).send({ message: "Internal Server Error" });
+        }
       }
-    });
+    );
 
     // ✅ Rider Cash Out Request
-    app.patch("/rider/cashout/:id", verifyFBToken, verifyRider, async (req, res) => {
-      try {
-        const { id } = req.params;
-        const result = await parcelCollections.updateOne(
-          { _id: new ObjectId(id) },
-          {
-            $set: {
-              cashOutStatus: "Pending",
-              cashOutRequestDate: new Date(),
-            },
-          }
-        );
+    app.patch(
+      "/rider/cashout/:id",
+      verifyFBToken,
+      verifyRider,
+      async (req, res) => {
+        try {
+          const { id } = req.params;
+          const result = await parcelCollections.updateOne(
+            { _id: new ObjectId(id) },
+            {
+              $set: {
+                cashOutStatus: "Pending",
+                cashOutRequestDate: new Date(),
+              },
+            }
+          );
 
-        res.send(result);
-      } catch (error) {
-        console.error("Error updating cashout:", error);
-        res.status(500).send({ message: "Internal Server Error" });
+          res.send(result);
+        } catch (error) {
+          console.error("Error updating cashout:", error);
+          res.status(500).send({ message: "Internal Server Error" });
+        }
       }
-    });
+    );
 
     app.get("/pending", verifyFBToken, verifyAdmin, async (req, res) => {
       try {
