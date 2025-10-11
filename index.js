@@ -294,12 +294,12 @@ async function run() {
       }
     });
 
-    app.get("/riders", async (req, res) => {
+    app.get("/riders",verifyFBToken, verifyAdmin, async (req, res) => {
       const result = await riderCollections.find().toArray();
       res.send(result);
     });
 
-    app.get("/parcels", async (req, res) => {
+    app.get("/parcels", verifyFBToken, async (req, res) => {
       try {
         const email = req.query.email;
         let query = {};
